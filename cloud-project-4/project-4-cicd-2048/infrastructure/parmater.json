@@ -1,0 +1,58 @@
+{
+  "global": {
+    "ProjectName": "project-4-cicd-2048",
+    "EnvironmentName": "dev"
+  },
+  "ecr": {
+    "RepositoryName": "p42048-game"
+  },
+  "ecsCluster": {
+    "ClusterName": "p42048-cluster",
+    "VpcCidr": "10.0.0.0/16",
+    "PublicSubnet1Cidr": "10.0.1.0/24",
+    "PublicSubnet2Cidr": "10.0.2.0/24",
+    "AvailabilityZone1": "ap-south-1a",
+    "AvailabilityZone2": "ap-south-1b"
+  },
+  "iam": {
+    "ArtifactBucketName": "p42048-artifacts",
+    "CodeBuildServiceRoleName": "p42048-codebuild-role",
+    "CodePipelineServiceRoleName": "p42048-codepipeline-role",
+    "CodeDeployServiceRoleName": "p42048-codedeploy-role",
+    "ECSExecutionRoleName": "p42048-ecs-exec-role",
+    "ECSTaskRoleName": "p42048-ecs-task-role",
+    "GitHubConnectionArn": "arn:aws:codestar-connections:ap-south-1:123456789012:connection/replace-me"
+  },
+  "ecsService": {
+    "ServiceName": "p42048-service",
+    "TaskFamily": "p42048-taskdef",
+    "ContainerName": "p42048-container",
+    "ContainerPort": 80,
+    "DesiredCount": 1,
+    "TaskCpu": "256",
+    "TaskMemory": "512",
+    "LogGroupName": "/ecs/project-4-cicd-2048",
+    "BootstrapImageUri": "public.ecr.aws/nginx/nginx:stable-alpine",
+    "AlbName": "p42048-alb",
+    "AlbListenerPort": 80,
+    "TestListenerPort": 8080,
+    "TargetGroupBlueName": "p42048-blue",
+    "TargetGroupGreenName": "p42048-green",
+    "HealthCheckPath": "/",
+    "CodeDeployApplicationName": "p42048-codedeploy-app",
+    "CodeDeployDeploymentGroupName": "p42048-codedeploy-dg"
+  },
+  "codeBuild": {
+    "CodeBuildProjectName": "p42048-build",
+    "BuildImage": "aws/codebuild/standard:7.0",
+    "ComputeType": "BUILD_GENERAL1_SMALL",
+    "ImageTagFallback": "latest"
+  },
+  "codePipeline": {
+    "PipelineName": "p42048-pipeline",
+    "GitHubOwner": "your-github-username",
+    "GitHubRepo": "2048-game",
+    "GitHubBranch": "main",
+    "GitHubConnectionArn": "arn:aws:codestar-connections:ap-south-1:123456789012:connection/replace-me"
+  }
+}

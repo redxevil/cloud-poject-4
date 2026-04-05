@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Amazon ECR repository for the 2048 game CI/CD pipeline
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: project-4-cicd-2048
+  RepositoryName:
+    Type: String
+    Default: p42048-game
+    Description: ECR repository name
+
+Resources:
+  GameEcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName:
+        Ref: RepositoryName
+      ImageTagMutability: MUTABLE
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      Tags:
+        - Key: Project
+          Value:
+            Ref: ProjectName
+        - Key: Name
+          Value:
+            Ref: RepositoryName
+
+Outputs:
+  RepositoryName:
+    Description: ECR repository name
+    Value:
+      Ref: GameEcrRepository
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-EcrRepositoryName'
+
+  RepositoryArn:
+    Description: ECR repository ARN
+    Value:
+      Fn::GetAtt:
+        - GameEcrRepository
+        - Arn
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-EcrRepositoryArn'
+
+  RepositoryUri:
+    Description: ECR repository URI
+    Value:
+      Fn::GetAtt:
+        - GameEcrRepository
+        - RepositoryUri
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-EcrRepositoryUri'
+        

@@ -1,0 +1,25 @@
+version: 0.2
+
+phases:
+  pre_build:
+    commands:
+      - AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+      - IMAGE_TAG=$(echo "${CODEBUILD_RESOLVED_SOURCE_VERSION:-$IMAGE_TAG_FALLBACK}" | cut -c 1-7)
+      - aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com"
+  build:
+    commands:
+      - docker build -t "$REPOSITORY_URI:$IMAGE_TAG" .
+      - docker tag "$REPOSITORY_URI:$IMAGE_TAG" "$REPOSITORY_URI:latest"
+  post_build:
+    commands:
+      - docker push "$REPOSITORY_URI:$IMAGE_TAG"
+      - docker push "$REPOSITORY_URI:latest"
+      - printf '{"ImageURI":"%s"}' "$REPOSITORY_URI:$IMAGE_TAG" > imageDetail.json
+      - sed -e "s|__TASK_FAMILY__|$TASK_FAMILY|g" -e "s|__EXECUTION_ROLE_ARN__|$EXECUTION_ROLE_ARN|g" -e "s|__TASK_ROLE_ARN__|$TASK_ROLE_ARN|g" -e "s|__CONTAINER_NAME__|$CONTAINER_NAME|g" -e "s|__CONTAINER_PORT__|$CONTAINER_PORT|g" -e "s|__TASK_CPU__|$TASK_CPU|g" -e "s|__TASK_MEMORY__|$TASK_MEMORY|g" -e "s|__LOG_GROUP_NAME__|$LOG_GROUP_NAME|g" -e "s|__AWS_REGION__|$AWS_DEFAULT_REGION|g" pipeline/taskdef.json > taskdef.json
+      - sed -e "s|__CONTAINER_NAME__|$CONTAINER_NAME|g" -e "s|__CONTAINER_PORT__|$CONTAINER_PORT|g" pipeline/appspec.yml > appspec.yml
+
+artifacts:
+  files:
+    - imageDetail.json
+    - taskdef.json
+    - appspec.yml

@@ -1,0 +1,361 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: ALB-backed ECS Fargate service and CodeDeploy resources for the 2048 game
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: project-4-cicd-2048
+  EnvironmentName:
+    Type: String
+    Default: dev
+  ServiceName:
+    Type: String
+    Default: p42048-service
+  TaskFamily:
+    Type: String
+    Default: p42048-taskdef
+  ContainerName:
+    Type: String
+    Default: p42048-container
+  ContainerPort:
+    Type: Number
+    Default: 80
+  DesiredCount:
+    Type: Number
+    Default: 1
+  TaskCpu:
+    Type: String
+    Default: '256'
+  TaskMemory:
+    Type: String
+    Default: '512'
+  LogGroupName:
+    Type: String
+    Default: /ecs/project-4-cicd-2048
+  BootstrapImageUri:
+    Type: String
+    Default: public.ecr.aws/nginx/nginx:stable-alpine
+  AlbName:
+    Type: String
+    Default: p42048-alb
+  AlbListenerPort:
+    Type: Number
+    Default: 80
+  TestListenerPort:
+    Type: Number
+    Default: 8080
+  TargetGroupBlueName:
+    Type: String
+    Default: p42048-blue
+  TargetGroupGreenName:
+    Type: String
+    Default: p42048-green
+  HealthCheckPath:
+    Type: String
+    Default: /
+  CodeDeployApplicationName:
+    Type: String
+    Default: p42048-codedeploy-app
+  CodeDeployDeploymentGroupName:
+    Type: String
+    Default: p42048-codedeploy-dg
+
+Resources:
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Access to the public ALB
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-VpcId'
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort:
+            Ref: AlbListenerPort
+          ToPort:
+            Ref: AlbListenerPort
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort:
+            Ref: TestListenerPort
+          ToPort:
+            Ref: TestListenerPort
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value:
+            Fn::Sub: '${ProjectName}-alb-sg'
+
+  ECSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow ALB traffic to ECS tasks
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-VpcId'
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort:
+            Ref: ContainerPort
+          ToPort:
+            Ref: ContainerPort
+          SourceSecurityGroupId:
+            Ref: ALBSecurityGroup
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value:
+            Fn::Sub: '${ProjectName}-ecs-sg'
+
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name:
+        Ref: AlbName
+      Type: application
+      Scheme: internet-facing
+      SecurityGroups:
+        - Ref: ALBSecurityGroup
+      Subnets:
+        - Fn::ImportValue:
+            Fn::Sub: '${ProjectName}-PublicSubnet1Id'
+        - Fn::ImportValue:
+            Fn::Sub: '${ProjectName}-PublicSubnet2Id'
+      Tags:
+        - Key: Project
+          Value:
+            Ref: ProjectName
+
+  BlueTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name:
+        Ref: TargetGroupBlueName
+      Port:
+        Ref: ContainerPort
+      Protocol: HTTP
+      TargetType: ip
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-VpcId'
+      HealthCheckEnabled: true
+      HealthCheckPath:
+        Ref: HealthCheckPath
+      Matcher:
+        HttpCode: 200-399
+
+  GreenTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name:
+        Ref: TargetGroupGreenName
+      Port:
+        Ref: ContainerPort
+      Protocol: HTTP
+      TargetType: ip
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-VpcId'
+      HealthCheckEnabled: true
+      HealthCheckPath:
+        Ref: HealthCheckPath
+      Matcher:
+        HttpCode: 200-399
+
+  ProductionListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn:
+        Ref: ApplicationLoadBalancer
+      Port:
+        Ref: AlbListenerPort
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn:
+            Ref: BlueTargetGroup
+
+  TestListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn:
+        Ref: ApplicationLoadBalancer
+      Port:
+        Ref: TestListenerPort
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn:
+            Ref: GreenTargetGroup
+
+  TaskLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName:
+        Ref: LogGroupName
+      RetentionInDays: 14
+
+  ECSServiceTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family:
+        Ref: TaskFamily
+      Cpu:
+        Ref: TaskCpu
+      Memory:
+        Ref: TaskMemory
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-EcsExecutionRoleArn'
+      TaskRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-EcsTaskRoleArn'
+      ContainerDefinitions:
+        - Name:
+            Ref: ContainerName
+          Image:
+            Ref: BootstrapImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort:
+                Ref: ContainerPort
+              Protocol: tcp
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Ref: LogGroupName
+              awslogs-region:
+                Ref: AWS::Region
+              awslogs-stream-prefix: ecs
+
+  ECSService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - ProductionListener
+      - TestListener
+    Properties:
+      ServiceName:
+        Ref: ServiceName
+      Cluster:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-ClusterArn'
+      DeploymentController:
+        Type: CODE_DEPLOY
+      DesiredCount:
+        Ref: DesiredCount
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      TaskDefinition:
+        Ref: ECSServiceTaskDefinition
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - Ref: ECSSecurityGroup
+          Subnets:
+            - Fn::ImportValue:
+                Fn::Sub: '${ProjectName}-PublicSubnet1Id'
+            - Fn::ImportValue:
+                Fn::Sub: '${ProjectName}-PublicSubnet2Id'
+      LoadBalancers:
+        - TargetGroupArn:
+            Ref: BlueTargetGroup
+          ContainerName:
+            Ref: ContainerName
+          ContainerPort:
+            Ref: ContainerPort
+
+  CodeDeployApplication:
+    Type: AWS::CodeDeploy::Application
+    Properties:
+      ApplicationName:
+        Ref: CodeDeployApplicationName
+      ComputePlatform: ECS
+
+  CodeDeployDeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Properties:
+      ApplicationName:
+        Ref: CodeDeployApplication
+      DeploymentGroupName:
+        Ref: CodeDeployDeploymentGroupName
+      ServiceRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-CodeDeployRoleArn'
+      DeploymentConfigName: CodeDeployDefault.ECSAllAtOnce
+      DeploymentStyle:
+        DeploymentType: BLUE_GREEN
+        DeploymentOption: WITH_TRAFFIC_CONTROL
+      BlueGreenDeploymentConfiguration:
+        DeploymentReadyOption:
+          ActionOnTimeout: CONTINUE_DEPLOYMENT
+        TerminateBlueInstancesOnDeploymentSuccess:
+          Action: TERMINATE
+          TerminationWaitTimeInMinutes: 5
+      AutoRollbackConfiguration:
+        Enabled: true
+        Events:
+          - DEPLOYMENT_FAILURE
+      ECSServices:
+        - ClusterName:
+            Fn::ImportValue:
+              Fn::Sub: '${ProjectName}-ClusterName'
+          ServiceName:
+            Ref: ServiceName
+      LoadBalancerInfo:
+        TargetGroupPairInfoList:
+          - ProdTrafficRoute:
+              ListenerArns:
+                - Ref: ProductionListener
+            TestTrafficRoute:
+              ListenerArns:
+                - Ref: TestListener
+            TargetGroups:
+              - Name:
+                  Fn::GetAtt:
+                    - BlueTargetGroup
+                    - TargetGroupName
+              - Name:
+                  Fn::GetAtt:
+                    - GreenTargetGroup
+                    - TargetGroupName
+
+Outputs:
+  ServiceName:
+    Value:
+      Ref: ServiceName
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-ServiceName'
+
+  LoadBalancerDnsName:
+    Value:
+      Fn::GetAtt:
+        - ApplicationLoadBalancer
+        - DNSName
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-AlbDnsName'
+
+  CodeDeployApplicationName:
+    Value:
+      Ref: CodeDeployApplication
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-CodeDeployApplicationName'
+
+  CodeDeployDeploymentGroupName:
+    Value:
+      Ref: CodeDeployDeploymentGroup
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-CodeDeployDeploymentGroupName'

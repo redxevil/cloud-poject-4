@@ -1,0 +1,121 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CodeBuild project for building and publishing the 2048 Docker image
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: project-4-cicd-2048
+  CodeBuildProjectName:
+    Type: String
+    Default: p42048-build
+  BuildImage:
+    Type: String
+    Default: aws/codebuild/standard:7.0
+  ComputeType:
+    Type: String
+    Default: BUILD_GENERAL1_SMALL
+  ImageTagFallback:
+    Type: String
+    Default: latest
+  TaskFamily:
+    Type: String
+    Default: p42048-taskdef
+  ContainerName:
+    Type: String
+    Default: p42048-container
+  ContainerPort:
+    Type: String
+    Default: '80'
+  TaskCpu:
+    Type: String
+    Default: '256'
+  TaskMemory:
+    Type: String
+    Default: '512'
+  LogGroupName:
+    Type: String
+    Default: /ecs/project-4-cicd-2048
+
+Resources:
+  CodeBuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name:
+        Ref: CodeBuildProjectName
+      ServiceRole:
+        Fn::ImportValue:
+          Fn::Sub: '${ProjectName}-CodeBuildRoleArn'
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType:
+          Ref: ComputeType
+        Image:
+          Ref: BuildImage
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: REPOSITORY_URI
+            Type: PLAINTEXT
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: '${ProjectName}-EcrRepositoryUri'
+          - Name: IMAGE_TAG_FALLBACK
+            Type: PLAINTEXT
+            Value:
+              Ref: ImageTagFallback
+          - Name: TASK_FAMILY
+            Type: PLAINTEXT
+            Value:
+              Ref: TaskFamily
+          - Name: CONTAINER_NAME
+            Type: PLAINTEXT
+            Value:
+              Ref: ContainerName
+          - Name: CONTAINER_PORT
+            Type: PLAINTEXT
+            Value:
+              Ref: ContainerPort
+          - Name: TASK_CPU
+            Type: PLAINTEXT
+            Value:
+              Ref: TaskCpu
+          - Name: TASK_MEMORY
+            Type: PLAINTEXT
+            Value:
+              Ref: TaskMemory
+          - Name: EXECUTION_ROLE_ARN
+            Type: PLAINTEXT
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: '${ProjectName}-EcsExecutionRoleArn'
+          - Name: TASK_ROLE_ARN
+            Type: PLAINTEXT
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: '${ProjectName}-EcsTaskRoleArn'
+          - Name: LOG_GROUP_NAME
+            Type: PLAINTEXT
+            Value:
+              Ref: LogGroupName
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: buildspec.yml
+      TimeoutInMinutes: 30
+
+Outputs:
+  CodeBuildProjectName:
+    Value:
+      Ref: CodeBuildProject
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-CodeBuildProjectName'
+
+  CodeBuildProjectArn:
+    Value:
+      Fn::GetAtt:
+        - CodeBuildProject
+        - Arn
+    Export:
+      Name:
+        Fn::Sub: '${ProjectName}-CodeBuildProjectArn'
